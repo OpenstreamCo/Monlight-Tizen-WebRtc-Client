@@ -276,6 +276,9 @@ commonly 100 Mbps, and the TV's *Network link* setting can override it. Sunshine
 
 Whatever the TV sends, Sunshine answers repeated keyframe requests with one keyframe at a time: while one is
 being encoded or sent, and for 250 ms after it has gone out, further requests are taken as having crossed it.
+Each time the TV asks again soon after a keyframe, that wait doubles, up to 2 s; five quiet seconds start it
+over. Retransmissions go through the same pacing as the video, so a request for many packets cannot overflow
+the PC's send buffer.
 
 | Codec | `hdr: false` | `hdr: true` |
 | --- | --- | --- |
