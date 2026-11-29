@@ -11,6 +11,7 @@
     frameInterpolation: false,
     performanceOverlay: false,
     sendLogs: false,
+    networkLink: "auto",
   });
 
   function copyDefaults() {
@@ -23,6 +24,7 @@
       frameInterpolation: DEFAULTS.frameInterpolation,
       performanceOverlay: DEFAULTS.performanceOverlay,
       sendLogs: DEFAULTS.sendLogs,
+      networkLink: DEFAULTS.networkLink,
     };
   }
 
@@ -54,6 +56,10 @@
     }
     if (typeof candidate.sendLogs === "boolean") {
       values.sendLogs = candidate.sendLogs;
+    }
+    if (candidate.networkLink === "auto" || candidate.networkLink === "100"
+      || candidate.networkLink === "unlimited") {
+      values.networkLink = candidate.networkLink;
     }
     return values;
   }

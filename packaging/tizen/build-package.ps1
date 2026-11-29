@@ -52,6 +52,7 @@ try {
         'gateway-store.js',
         'index.html',
         'low-latency.js',
+        'network-link.js',
         'preferences.js',
         'stall-watchdog.js',
         'stream-latency.js',

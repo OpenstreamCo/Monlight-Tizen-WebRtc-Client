@@ -58,6 +58,8 @@ const frameRateSelect = document.getElementById("fps-select");
 const interpolationSelect = document.getElementById("interpolation-select");
 const performanceOverlaySelect = document.getElementById("performance-overlay-select");
 const sendLogsSelect = document.getElementById("send-logs-select");
+const networkLinkSelect = document.getElementById("network-link-select");
+const networkLinkStatusElement = document.getElementById("network-link-status");
 const interpolationStatusElement = document.getElementById("interpolation-status");
 const interpolationCanvas = document.getElementById("interpolation-canvas");
 const settingsSelectorMenu = document.getElementById("settings-selector-menu");
@@ -241,6 +243,10 @@ let launchCancellationRequested = false;
 let launchCancellationSent = false;
 let openSettingSelect = null;
 let videoModes = [];
+// Every bitrate the PC offers; the menu shows those the network link can carry.
+let offeredBitrates = [];
+// How the TV is connected, once Tizen has said. See network-link.js.
+let detectedNetworkType = "unknown";
 let codecSelectionWasIntentional = false;
 let updatingCodecOptions = false;
 let lastStatisticsConsoleTime = 0;
@@ -1188,11 +1194,49 @@ function currentPreferenceValues() {
     frameInterpolation: interpolationSelect.value === "true",
     performanceOverlay: performanceOverlaySelect.value === "true",
     sendLogs: sendLogsSelect.value === "true",
+    networkLink: NetworkLink.normalizeSetting(networkLinkSelect.value),
   };
 }
 
 function persistCurrentPreferences() {
   savedPreferences = preferences.replace(currentPreferenceValues());
+}
+
+function currentNetworkLink() {
+  return NetworkLink.resolve(networkLinkSelect.value, detectedNetworkType);
+}
+
+// Offers the bitrates the network link can carry and keeps the closest one to the wanted bitrate
+// selected: the PC would limit a higher one anyway, and the menu should say what is streamed.
+function renderBitrateOptions(wantedKbps) {
+  const link = currentNetworkLink();
+  networkLinkStatusElement.textContent = NetworkLink.describe(link);
+  if (offeredBitrates.length === 0) {
+    return;
+  }
+  const wanted = Number.isFinite(Number(wantedKbps)) && Number(wantedKbps) > 0
+    ? Number(wantedKbps)
+    : Number(bitrateSelect.value);
+  const bitrates = NetworkLink.limitBitrates(offeredBitrates, link);
+  replaceSelectOptions(bitrateSelect, bitrates, {
+    value: function (bitrate) { return String(bitrate); },
+    label: function (bitrate) { return String(bitrate / 1000) + " Mbps"; },
+  });
+  const chosen = NetworkLink.closestBitrate(bitrates, wanted);
+  if (chosen !== null) {
+    bitrateSelect.value = String(chosen);
+  }
+}
+
+function detectNetworkLink() {
+  NetworkLink.detectType(function (type, reason) {
+    detectedNetworkType = type;
+    const link = currentNetworkLink();
+    log("Network: " + type + (reason ? " (" + reason + ")" : "") + "; reported to the PC as "
+      + JSON.stringify(NetworkLink.requestField(link)));
+    renderBitrateOptions(savedPreferences.bitrateKbps);
+    persistCurrentPreferences();
+  });
 }
 
 function cacheCapabilities(message) {
@@ -1245,10 +1289,10 @@ function applyCapabilities(message) {
     });
   }
   if (Array.isArray(message.bitratesKbps) && message.bitratesKbps.length > 0) {
-    replaceSelectOptions(bitrateSelect, message.bitratesKbps, {
-      value: function (bitrate) { return String(bitrate); },
-      label: function (bitrate) { return String(bitrate / 1000) + " Mbps"; },
+    offeredBitrates = message.bitratesKbps.filter(function (bitrate) {
+      return Number.isInteger(bitrate) && bitrate > 0;
     });
+    renderBitrateOptions(savedPreferences.bitrateKbps);
   }
   selectSavedOrDefault(resolutionSelect, savedPreferences.resolution, "1280x720");
   codecSelectionWasIntentional = Boolean(savedPreferences.codec);
@@ -1380,11 +1424,9 @@ function applySelectedVideoMode(preferencesToRestore) {
   updatingCodecOptions = false;
   updateHdrOptions(mode, preferencesToRestore ? preferencesToRestore.hdr : undefined);
   updateFrameRateOptions(mode, preferencesToRestore ? preferencesToRestore.frameRate : undefined);
-  selectSavedOrDefault(
-    bitrateSelect,
-    preferencesToRestore ? preferencesToRestore.bitrateKbps : null,
-    String(mode.defaultBitrateKbps)
-  );
+  const savedBitrate = preferencesToRestore ? preferencesToRestore.bitrateKbps : null;
+  renderBitrateOptions(offeredBitrates.indexOf(savedBitrate) >= 0
+    ? savedBitrate : mode.defaultBitrateKbps);
   if (mode.experimental) {
     setHomeMessage("2560 × 1440 is experimental on Samsung Tizen.", false);
   } else if (appsLoaded) {
@@ -1715,6 +1757,7 @@ function startSelectedSession() {
         hdr: selectedSession.hdr,
       },
       audio: { channels: 2 },
+      network: NetworkLink.requestField(currentNetworkLink()),
     });
     setHomeMessage("Starting " + selectedSession.appTitle + "...", false);
   } catch (error) {
@@ -2679,6 +2722,7 @@ function applicationSessionRequest(type, applicationId) {
       hdr: settings.hdr,
     },
     audio: { channels: 2 },
+    network: NetworkLink.requestField(currentNetworkLink()),
   };
 }
 
@@ -3238,6 +3282,11 @@ hdrSelect.addEventListener("change", function () {
   persistCurrentPreferences();
 });
 bitrateSelect.addEventListener("change", persistCurrentPreferences);
+networkLinkSelect.addEventListener("change", function () {
+  // Keeps the selected bitrate, or the closest one the new link allows.
+  renderBitrateOptions(Number(bitrateSelect.value));
+  persistCurrentPreferences();
+});
 performanceOverlaySelect.addEventListener("change", function () {
   persistCurrentPreferences();
   applyPerformanceOverlay();
@@ -3806,6 +3855,7 @@ async function updateStatistics() {
           audioPacketsLost: inboundAudio ? statisticValue(inboundAudio, "packetsLost") : 0,
           audioJitter: inboundAudio ? statisticValue(inboundAudio, "jitter") : 0,
           gamepadConnected: activeGamepad() !== null,
+          network: NetworkLink.requestField(currentNetworkLink()),
         });
         console.log(diagnosticsLine);
         remoteLog(diagnosticsLine);
@@ -4112,10 +4162,12 @@ log("Persistent storage: " + durableStorage.describe());
 interpolationSelect.value = savedPreferences.frameInterpolation ? "true" : "false";
 performanceOverlaySelect.value = savedPreferences.performanceOverlay ? "true" : "false";
 sendLogsSelect.value = savedPreferences.sendLogs ? "true" : "false";
+networkLinkSelect.value = savedPreferences.networkLink;
 setRemoteLogEnabled(savedPreferences.sendLogs);
 applyPerformanceOverlay();
 restoreCachedCapabilities();
 updateInterpolationStatus();
+detectNetworkLink();
 renderGateways();
 probeSavedGateways();
 discoverPcs();

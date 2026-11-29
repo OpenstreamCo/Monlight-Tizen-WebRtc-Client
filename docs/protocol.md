@@ -256,11 +256,26 @@ Missing or unsupported artwork returns `"available":false`, and the TV keeps its
     "bitrateKbps": 50000,
     "hdr": true
   },
-  "audio": {"channels": 2}
+  "audio": {"channels": 2},
+  "network": {"type": "ethernet", "linkKbps": 100000}
 }
 ```
 
 `fps` is one of the mode's `frameRates`. `codec` is exactly `"h264"`, `"hevc"` or `"av1"`.
+
+`network` is optional and says how the TV is connected. `type` is `"ethernet"`, `"wifi"` or `"unknown"`;
+any other value counts as `"unknown"`. `linkKbps` is the TV's link speed, or `0` when it is not known; a
+non-zero value from 10000 to 100000000. A wired TV reports 100000, since a Samsung TV's Ethernet port is
+commonly 100 Mbps, and the TV's *Network link* setting can override it. Sunshine then fits the stream to the link:
+
+- it paces video at nine tenths of the link instead of the 800 Mbps it uses for a TV that sends no speed;
+- it keeps the bitrate to six tenths of the link, so 60 Mbps on a 100 Mbps port, leaving room for keyframes,
+  which are many times the size of an average frame;
+- on `"ethernet"` or `"wifi"` it sends RTP payloads of 1380 bytes, which a 1500-byte LAN frame holds,
+  instead of libdatachannel's 1220.
+
+Whatever the TV sends, Sunshine answers repeated keyframe requests with one keyframe at a time: while one is
+being encoded or sent, and for 250 ms after it has gone out, further requests are taken as having crossed it.
 
 | Codec | `hdr: false` | `hdr: true` |
 | --- | --- | --- |
@@ -360,7 +375,8 @@ then starts the new one:
   "type":"switch-session",
   "appId":"7",
   "video":{"width":1920,"height":1080,"fps":60,"codec":"hevc","bitrateKbps":20000,"hdr":false},
-  "audio":{"channels":2}
+  "audio":{"channels":2},
+  "network":{"type":"ethernet","linkKbps":100000}
 }
 ```
 
