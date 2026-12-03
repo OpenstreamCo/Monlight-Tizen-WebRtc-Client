@@ -60,6 +60,8 @@ const performanceOverlaySelect = document.getElementById("performance-overlay-se
 const sendLogsSelect = document.getElementById("send-logs-select");
 const networkLinkSelect = document.getElementById("network-link-select");
 const networkLinkStatusElement = document.getElementById("network-link-status");
+const videoPathSelect = document.getElementById("video-path-select");
+const queueLimitSelect = document.getElementById("queue-limit-select");
 const interpolationStatusElement = document.getElementById("interpolation-status");
 const interpolationCanvas = document.getElementById("interpolation-canvas");
 const settingsSelectorMenu = document.getElementById("settings-selector-menu");
@@ -1195,6 +1197,8 @@ function currentPreferenceValues() {
     performanceOverlay: performanceOverlaySelect.value === "true",
     sendLogs: sendLogsSelect.value === "true",
     networkLink: NetworkLink.normalizeSetting(networkLinkSelect.value),
+    videoPath: videoPathSelect.value,
+    queueMs: Number(queueLimitSelect.value),
   };
 }
 
@@ -1719,6 +1723,16 @@ function handleHostSessionStatus(message) {
   log("Host session status: " + state);
 }
 
+// "Renderer queue": Sunshine sends a playout delay of 0 to this many milliseconds, and Chromium's
+// low-latency renderer queues a few frames and shows one per refresh. The other paths keep zero
+// playout delay; a Sunshine from before it ignores the field.
+function withPlayoutDelay(video) {
+  if (videoPathSelect.value === "queue") {
+    video.playoutDelayMaxMs = Number(queueLimitSelect.value);
+  }
+  return video;
+}
+
 function selectedSettings() {
   const dimensions = resolutionSelect.value.split("x");
   return {
@@ -1748,14 +1762,14 @@ function startSelectedSession() {
     sendGatewayMessage({
       type: "start-session",
       appId: appSelect.value,
-      video: {
+      video: withPlayoutDelay({
         width: selectedSession.width,
         height: selectedSession.height,
         fps: selectedSession.fps,
         codec: selectedSession.codec,
         bitrateKbps: selectedSession.bitrateKbps,
         hdr: selectedSession.hdr,
-      },
+      }),
       audio: { channels: 2 },
       network: NetworkLink.requestField(currentNetworkLink()),
     });
@@ -1836,6 +1850,8 @@ function createPeerConnection(sessionId) {
   stallWatchdog.reset();
   streamLatency.reset();
   updateRecoveryStatus();
+  log("Video path: " + videoPathSelect.value
+    + (videoPathSelect.value === "queue" ? " (up to " + queueLimitSelect.value + " ms)" : ""));
 
   try {
     peerConnection = new RTCPeerConnection({ iceServers: [] });
@@ -1961,9 +1977,14 @@ async function handleOffer(message) {
   }
 
   try {
+    let offerSdp = LowLatency.separateAudioSync(message.sdp);
+    if (videoPathSelect.value === "smooth") {
+      offerSdp = LowLatency.declinePlayoutDelay(offerSdp);
+      log("Video path smooth: declining zero playout delay; the TV paces frames itself");
+    }
     await peerConnection.setRemoteDescription({
       type: "offer",
-      sdp: LowLatency.separateAudioSync(message.sdp),
+      sdp: offerSdp,
     });
     while (pendingRemoteCandidates.length > 0) {
       await applyRemoteCandidate(pendingRemoteCandidates.shift());
@@ -2713,14 +2734,14 @@ function applicationSessionRequest(type, applicationId) {
   return {
     type: type,
     appId: String(applicationId),
-    video: {
+    video: withPlayoutDelay({
       width: settings.width,
       height: settings.height,
       fps: settings.fps,
       codec: settings.codec,
       bitrateKbps: settings.bitrateKbps,
       hdr: settings.hdr,
-    },
+    }),
     audio: { channels: 2 },
     network: NetworkLink.requestField(currentNetworkLink()),
   };
@@ -3295,6 +3316,8 @@ interpolationSelect.addEventListener("change", function () {
   persistCurrentPreferences();
   applyFrameInterpolation();
 });
+videoPathSelect.addEventListener("change", persistCurrentPreferences);
+queueLimitSelect.addEventListener("change", persistCurrentPreferences);
 sendLogsSelect.addEventListener("change", function () {
   persistCurrentPreferences();
   setRemoteLogEnabled(sendLogsSelect.value === "true");
@@ -3445,7 +3468,10 @@ function sendCompleteGamepadState(state, now) {
     rightStickY: state.rightStickY,
   }));
   lastFullStateSendTime = now;
-  gamepadDiagnostics.lastSequence.textContent = String(gamepadSequence);
+  if (now - gamepadSequenceShownAt >= GAMEPAD_SEQUENCE_SHOW_MS) {
+    gamepadSequenceShownAt = now;
+    gamepadDiagnostics.lastSequence.textContent = String(gamepadSequence);
+  }
   recordInputMessage(now);
   return true;
 }
@@ -3479,8 +3505,27 @@ function notifyGamepadDisconnected() {
   gamepadAnnounced = false;
 }
 
+// The controller is read 120 times a second; the page is only written when what it shows changes,
+// as every write makes the TV's browser redo work on the thread that also runs the stream.
+let gamepadDiagnosticsShown = null;
+let lastGamepadState = null;
+let lastFullStateSendTime = 0;
+let gamepadSequenceShownAt = 0;
+const GAMEPAD_SEQUENCE_SHOW_MS = 250;
+
+function sameGamepadState(a, b) {
+  return !!a && !!b && a.buttons === b.buttons && a.leftTrigger === b.leftTrigger
+    && a.rightTrigger === b.rightTrigger && a.leftStickX === b.leftStickX && a.leftStickY === b.leftStickY
+    && a.rightStickX === b.rightStickX && a.rightStickY === b.rightStickY;
+}
+
 function updateGamepadDiagnostics(gamepad) {
   const connected = Boolean(gamepad);
+  const shown = connected ? "1|" + (gamepad.id || "") + "|" + (gamepad.mapping || "") : "0";
+  if (shown === gamepadDiagnosticsShown) {
+    return;
+  }
+  gamepadDiagnosticsShown = shown;
   gamepadDiagnostics.state.textContent = connected ? "CONNECTED" : "DISCONNECTED";
   gamepadDiagnostics.id.textContent = connected ? (gamepad.id || "Unknown gamepad") : "-";
   gamepadDiagnostics.mapping.textContent = connected ? (gamepad.mapping || "none") : "-";
@@ -3528,11 +3573,10 @@ function pollGamepad() {
   }
   const now = performance.now();
   const state = gamepadState(gamepad);
-  const fingerprint = JSON.stringify(state);
-  if (fingerprint !== lastGamepadFingerprint
+  if (!sameGamepadState(state, lastGamepadState)
       || now - lastFullStateSendTime >= GAMEPAD_KEEPALIVE_INTERVAL_MS) {
     if (sendCompleteGamepadState(state, now)) {
-      lastGamepadFingerprint = fingerprint;
+      lastGamepadState = state;
     }
   }
   nextGamepadPollTime += GAMEPAD_POLL_INTERVAL_MS;
@@ -3551,7 +3595,7 @@ function legacyResumeGamepadInput() {
   if (!gamepadAnnounced) {
     announceGamepad(gamepad);
   }
-  lastGamepadFingerprint = "";
+  lastGamepadState = null;
   nextGamepadPollTime = performance.now();
   scheduleGamepadPoll();
 }
@@ -3564,7 +3608,7 @@ function legacySuspendGamepadInputV1(notifyGateway) {
       notifyGamepadDisconnected();
     }
   }
-  lastGamepadFingerprint = "";
+  lastGamepadState = null;
 }
 
 function legacyConfigureControlDataChannelV1(channel) {
@@ -3592,7 +3636,7 @@ function legacyConfigureGamepadDataChannelV1(channel) {
   channel.onopen = function () {
     updateDataChannelState(gamepadDiagnostics.inputChannel, channel);
     log("Gamepad DataChannel opened");
-    lastGamepadFingerprint = "";
+    lastGamepadState = null;
     resumeGamepadInput();
   };
   channel.onclose = function () {
@@ -4163,6 +4207,8 @@ interpolationSelect.value = savedPreferences.frameInterpolation ? "true" : "fals
 performanceOverlaySelect.value = savedPreferences.performanceOverlay ? "true" : "false";
 sendLogsSelect.value = savedPreferences.sendLogs ? "true" : "false";
 networkLinkSelect.value = savedPreferences.networkLink;
+videoPathSelect.value = savedPreferences.videoPath;
+queueLimitSelect.value = String(savedPreferences.queueMs);
 setRemoteLogEnabled(savedPreferences.sendLogs);
 applyPerformanceOverlay();
 restoreCachedCapabilities();

@@ -280,6 +280,14 @@ Each time the TV asks again soon after a keyframe, that wait doubles, up to 2 s;
 over. Retransmissions go through the same pacing as the video, so a request for many packets cannot overflow
 the PC's send buffer.
 
+`video.playoutDelayMaxMs` is optional: 0 to 500 ms, in steps of 10. Above 0, the RTP playout-delay extension
+carries a minimum of 0 and that maximum, and Chromium renders with its low-latency renderer, which queues a
+few frames and shows one per refresh. With 0, or without the field, Sunshine keeps a playout delay of 0 to 0
+and the TV shows each frame the moment it is decoded. The TV sends it only with *Video path* set to
+*Renderer queue*; *Queue limit* is the maximum. A Sunshine from before this field ignores it. With *Video path*
+set to *Smoothed by the TV*, the TV declines the playout-delay extension in its answer instead, and its own
+jitter buffer paces the frames.
+
 | Codec | `hdr: false` | `hdr: true` |
 | --- | --- | --- |
 | HEVC | Main profile, 8-bit SDR, Rec.709 | Main10 HDR, Rec.2020; 1920x1080, 2560x1440 or 3840x2160 only |
