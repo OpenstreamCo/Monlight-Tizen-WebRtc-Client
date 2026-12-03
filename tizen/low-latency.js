@@ -12,6 +12,7 @@
   //    Asking for no extra delay keeps it at what the network actually needs.
 
   const AUDIO_STREAM_SUFFIX = "-audio";
+  const PLAYOUT_DELAY_URI = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay";
 
   // Renames the media stream of every audio section in an offer, so audio and video no longer
   // share a sync group. An offer without stream ids is returned unchanged.
@@ -47,6 +48,20 @@
     return stream + AUDIO_STREAM_SUFFIX;
   }
 
+  // Drops the playout delay extension from an offer, so the answer does not accept it and
+  // Sunshine leaves the TV's jitter buffer alone. With zero playout delay the TV shows each
+  // frame the moment it is decoded, and any spread in arrival shows on screen; without it the
+  // TV paces frames to their timestamps, at the cost of a little latency.
+  function declinePlayoutDelay(sdp) {
+    if (typeof sdp !== "string") {
+      return sdp;
+    }
+    const newline = sdp.indexOf("\r\n") >= 0 ? "\r\n" : "\n";
+    return sdp.split(newline).filter(function (line) {
+      return !/^a=extmap:\d+(\/\w+)?\s/.test(line) || line.split(/\s+/)[1] !== PLAYOUT_DELAY_URI;
+    }).join(newline);
+  }
+
   // Asks a receiver for the shortest jitter buffer it allows. Newer Chromium takes
   // jitterBufferTarget in milliseconds; the TVs on older Chromium only know playoutDelayHint,
   // in seconds. Returns which one was applied, or null when the TV has neither.
@@ -71,6 +86,7 @@
 
   global.LowLatency = {
     separateAudioSync: separateAudioSync,
+    declinePlayoutDelay: declinePlayoutDelay,
     minimizeReceiverDelay: minimizeReceiverDelay,
   };
 }(window));

@@ -47,8 +47,11 @@
           <label class="setting-row" for="codec-select"><span>Codec</span><select id="codec-select" class="setting-select focusable"><option value="h264">H.264</option><option value="hevc">HEVC (H.265)</option></select></label>
           <label class="setting-row" for="hdr-select"><span>HDR</span><select id="hdr-select" class="setting-select focusable"><option value="false">Off</option></select></label>
           <label class="setting-row" for="bitrate-select"><span>Bitrate</span><select id="bitrate-select" class="setting-select focusable"><option value="10000">10 Mbps</option><option value="12000" selected>12 Mbps</option><option value="15000">15 Mbps</option><option value="20000">20 Mbps</option><option value="25000">25 Mbps</option><option value="30000">30 Mbps</option></select></label>
+          <label class="setting-row" for="network-link-select"><span>Network link<small id="network-link-status" class="setting-note">Detecting…</small></span><select id="network-link-select" class="setting-select focusable"><option value="auto">Automatic</option><option value="100">100 Mbps</option><option value="unlimited">No limit</option></select></label>
           <div class="setting-row setting-row-readonly" aria-label="FPS: 60 FPS, fixed"><span>FPS</span><span class="setting-value"><strong>60 FPS</strong><small>Fixed</small></span></div>
           <label class="setting-row" for="interpolation-select"><span>Frame interpolation<small id="interpolation-status" class="setting-note">Off — costs one frame of latency</small></span><select id="interpolation-select" class="setting-select focusable"><option value="false">Off</option><option value="true">On — Experimental</option></select></label>
+          <label class="setting-row" for="video-path-select"><span>Video path<small class="setting-note">How frames reach the screen. Applies from the next stream</small></span><select id="video-path-select" class="setting-select focusable"><option value="webrtc">Lowest latency</option><option value="queue">Renderer queue</option><option value="smooth">Smoothed by the TV</option></select></label>
+          <label class="setting-row" for="queue-limit-select"><span>Queue limit<small class="setting-note">With Renderer queue: the most the TV may queue. Needs a Sunshine that supports it</small></span><select id="queue-limit-select" class="setting-select focusable"><option value="20">20 ms</option><option value="30">30 ms</option><option value="50">50 ms</option><option value="100">100 ms</option></select></label>
           <label class="setting-row" for="performance-overlay-select"><span>Performance overlay<small class="setting-note">Frame rate and latency on top of the stream</small></span><select id="performance-overlay-select" class="setting-select focusable"><option value="false">Off</option><option value="true">On</option></select></label>
         </section>
         <section class="settings-panel" data-settings-panel="audio" hidden aria-label="Audio settings"><div class="setting-row setting-row-readonly"><span>Audio</span><span class="setting-value"><strong>Stereo</strong><small>48 kHz Opus</small></span></div></section>
@@ -114,6 +117,7 @@
   <script src="frame-interpolation.js"></script>
   <script src="stall-watchdog.js"></script>
   <script src="low-latency.js"></script>
+  <script src="network-link.js"></script>
   <script src="stream-latency.js"></script>
   <script src="durable-storage.js"></script>
   <script src="preferences.js"></script>

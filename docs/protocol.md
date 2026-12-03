@@ -256,11 +256,37 @@ Missing or unsupported artwork returns `"available":false`, and the TV keeps its
     "bitrateKbps": 50000,
     "hdr": true
   },
-  "audio": {"channels": 2}
+  "audio": {"channels": 2},
+  "network": {"type": "ethernet", "linkKbps": 100000}
 }
 ```
 
 `fps` is one of the mode's `frameRates`. `codec` is exactly `"h264"`, `"hevc"` or `"av1"`.
+
+`network` is optional and says how the TV is connected. `type` is `"ethernet"`, `"wifi"` or `"unknown"`;
+any other value counts as `"unknown"`. `linkKbps` is the TV's link speed, or `0` when it is not known; a
+non-zero value from 10000 to 100000000. A wired TV reports 100000, since a Samsung TV's Ethernet port is
+commonly 100 Mbps, and the TV's *Network link* setting can override it. Sunshine then fits the stream to the link:
+
+- it paces video at nine tenths of the link instead of the 800 Mbps it uses for a TV that sends no speed;
+- it keeps the bitrate to six tenths of the link, so 60 Mbps on a 100 Mbps port, leaving room for keyframes,
+  which are many times the size of an average frame;
+- on `"ethernet"` or `"wifi"` it sends RTP payloads of 1380 bytes, which a 1500-byte LAN frame holds,
+  instead of libdatachannel's 1220.
+
+Whatever the TV sends, Sunshine answers repeated keyframe requests with one keyframe at a time: while one is
+being encoded or sent, and for 250 ms after it has gone out, further requests are taken as having crossed it.
+Each time the TV asks again soon after a keyframe, that wait doubles, up to 2 s; five quiet seconds start it
+over. Retransmissions go through the same pacing as the video, so a request for many packets cannot overflow
+the PC's send buffer.
+
+`video.playoutDelayMaxMs` is optional: 0 to 500 ms, in steps of 10. Above 0, the RTP playout-delay extension
+carries a minimum of 0 and that maximum, and Chromium renders with its low-latency renderer, which queues a
+few frames and shows one per refresh. With 0, or without the field, Sunshine keeps a playout delay of 0 to 0
+and the TV shows each frame the moment it is decoded. The TV sends it only with *Video path* set to
+*Renderer queue*; *Queue limit* is the maximum. A Sunshine from before this field ignores it. With *Video path*
+set to *Smoothed by the TV*, the TV declines the playout-delay extension in its answer instead, and its own
+jitter buffer paces the frames.
 
 | Codec | `hdr: false` | `hdr: true` |
 | --- | --- | --- |
@@ -360,7 +386,8 @@ then starts the new one:
   "type":"switch-session",
   "appId":"7",
   "video":{"width":1920,"height":1080,"fps":60,"codec":"hevc","bitrateKbps":20000,"hdr":false},
-  "audio":{"channels":2}
+  "audio":{"channels":2},
+  "network":{"type":"ethernet","linkKbps":100000}
 }
 ```
 

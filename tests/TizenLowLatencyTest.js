@@ -33,6 +33,25 @@ assert.strictEqual(LowLatency.separateAudioSync("m=audio 9 RTP 111\r\na=msid:- a
   "m=audio 9 RTP 111\r\na=msid:- audio", "a track without a stream has nothing to sync");
 assert.strictEqual(LowLatency.separateAudioSync(undefined), undefined);
 
+const withPlayoutDelay = [
+  "v=0",
+  "m=video 9 UDP/TLS/RTP/SAVPF 96",
+  "a=extmap:3 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time",
+  "a=extmap:6 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay",
+  "a=extmap:7/sendonly http://www.webrtc.org/experiments/rtp-hdrext/playout-delay",
+  "a=msid:moonlight video",
+  "",
+].join("\r\n");
+const declined = LowLatency.declinePlayoutDelay(withPlayoutDelay);
+assert.strictEqual(declined.indexOf("playout-delay"), -1, "the playout delay extension is gone, with or without a direction");
+assert.ok(declined.indexOf("a=extmap:3 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\n") >= 0,
+  "other extensions stay");
+assert.strictEqual(declined.split("\r\n").length, withPlayoutDelay.split("\r\n").length - 2, "only those lines go");
+assert.strictEqual(LowLatency.declinePlayoutDelay(offer), offer, "an offer without it is unchanged");
+assert.strictEqual(LowLatency.declinePlayoutDelay(withPlayoutDelay.replace(/\r\n/g, "\n")),
+  declined.replace(/\r\n/g, "\n"), "bare newlines are kept");
+assert.strictEqual(LowLatency.declinePlayoutDelay(undefined), undefined);
+
 const modern = { jitterBufferTarget: null, playoutDelayHint: 1 };
 assert.strictEqual(LowLatency.minimizeReceiverDelay(modern), "jitterBufferTarget", "newer Chromium takes the target");
 assert.strictEqual(modern.jitterBufferTarget, 0);

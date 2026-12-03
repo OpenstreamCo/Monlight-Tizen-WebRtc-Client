@@ -58,6 +58,10 @@ const frameRateSelect = document.getElementById("fps-select");
 const interpolationSelect = document.getElementById("interpolation-select");
 const performanceOverlaySelect = document.getElementById("performance-overlay-select");
 const sendLogsSelect = document.getElementById("send-logs-select");
+const networkLinkSelect = document.getElementById("network-link-select");
+const networkLinkStatusElement = document.getElementById("network-link-status");
+const videoPathSelect = document.getElementById("video-path-select");
+const queueLimitSelect = document.getElementById("queue-limit-select");
 const interpolationStatusElement = document.getElementById("interpolation-status");
 const interpolationCanvas = document.getElementById("interpolation-canvas");
 const settingsSelectorMenu = document.getElementById("settings-selector-menu");
@@ -241,6 +245,10 @@ let launchCancellationRequested = false;
 let launchCancellationSent = false;
 let openSettingSelect = null;
 let videoModes = [];
+// Every bitrate the PC offers; the menu shows those the network link can carry.
+let offeredBitrates = [];
+// How the TV is connected, once Tizen has said. See network-link.js.
+let detectedNetworkType = "unknown";
 let codecSelectionWasIntentional = false;
 let updatingCodecOptions = false;
 let lastStatisticsConsoleTime = 0;
@@ -1188,11 +1196,51 @@ function currentPreferenceValues() {
     frameInterpolation: interpolationSelect.value === "true",
     performanceOverlay: performanceOverlaySelect.value === "true",
     sendLogs: sendLogsSelect.value === "true",
+    networkLink: NetworkLink.normalizeSetting(networkLinkSelect.value),
+    videoPath: videoPathSelect.value,
+    queueMs: Number(queueLimitSelect.value),
   };
 }
 
 function persistCurrentPreferences() {
   savedPreferences = preferences.replace(currentPreferenceValues());
+}
+
+function currentNetworkLink() {
+  return NetworkLink.resolve(networkLinkSelect.value, detectedNetworkType);
+}
+
+// Offers the bitrates the network link can carry and keeps the closest one to the wanted bitrate
+// selected: the PC would limit a higher one anyway, and the menu should say what is streamed.
+function renderBitrateOptions(wantedKbps) {
+  const link = currentNetworkLink();
+  networkLinkStatusElement.textContent = NetworkLink.describe(link);
+  if (offeredBitrates.length === 0) {
+    return;
+  }
+  const wanted = Number.isFinite(Number(wantedKbps)) && Number(wantedKbps) > 0
+    ? Number(wantedKbps)
+    : Number(bitrateSelect.value);
+  const bitrates = NetworkLink.limitBitrates(offeredBitrates, link);
+  replaceSelectOptions(bitrateSelect, bitrates, {
+    value: function (bitrate) { return String(bitrate); },
+    label: function (bitrate) { return String(bitrate / 1000) + " Mbps"; },
+  });
+  const chosen = NetworkLink.closestBitrate(bitrates, wanted);
+  if (chosen !== null) {
+    bitrateSelect.value = String(chosen);
+  }
+}
+
+function detectNetworkLink() {
+  NetworkLink.detectType(function (type, reason) {
+    detectedNetworkType = type;
+    const link = currentNetworkLink();
+    log("Network: " + type + (reason ? " (" + reason + ")" : "") + "; reported to the PC as "
+      + JSON.stringify(NetworkLink.requestField(link)));
+    renderBitrateOptions(savedPreferences.bitrateKbps);
+    persistCurrentPreferences();
+  });
 }
 
 function cacheCapabilities(message) {
@@ -1245,10 +1293,10 @@ function applyCapabilities(message) {
     });
   }
   if (Array.isArray(message.bitratesKbps) && message.bitratesKbps.length > 0) {
-    replaceSelectOptions(bitrateSelect, message.bitratesKbps, {
-      value: function (bitrate) { return String(bitrate); },
-      label: function (bitrate) { return String(bitrate / 1000) + " Mbps"; },
+    offeredBitrates = message.bitratesKbps.filter(function (bitrate) {
+      return Number.isInteger(bitrate) && bitrate > 0;
     });
+    renderBitrateOptions(savedPreferences.bitrateKbps);
   }
   selectSavedOrDefault(resolutionSelect, savedPreferences.resolution, "1280x720");
   codecSelectionWasIntentional = Boolean(savedPreferences.codec);
@@ -1380,11 +1428,9 @@ function applySelectedVideoMode(preferencesToRestore) {
   updatingCodecOptions = false;
   updateHdrOptions(mode, preferencesToRestore ? preferencesToRestore.hdr : undefined);
   updateFrameRateOptions(mode, preferencesToRestore ? preferencesToRestore.frameRate : undefined);
-  selectSavedOrDefault(
-    bitrateSelect,
-    preferencesToRestore ? preferencesToRestore.bitrateKbps : null,
-    String(mode.defaultBitrateKbps)
-  );
+  const savedBitrate = preferencesToRestore ? preferencesToRestore.bitrateKbps : null;
+  renderBitrateOptions(offeredBitrates.indexOf(savedBitrate) >= 0
+    ? savedBitrate : mode.defaultBitrateKbps);
   if (mode.experimental) {
     setHomeMessage("2560 × 1440 is experimental on Samsung Tizen.", false);
   } else if (appsLoaded) {
@@ -1677,6 +1723,16 @@ function handleHostSessionStatus(message) {
   log("Host session status: " + state);
 }
 
+// "Renderer queue": Sunshine sends a playout delay of 0 to this many milliseconds, and Chromium's
+// low-latency renderer queues a few frames and shows one per refresh. The other paths keep zero
+// playout delay; a Sunshine from before it ignores the field.
+function withPlayoutDelay(video) {
+  if (videoPathSelect.value === "queue") {
+    video.playoutDelayMaxMs = Number(queueLimitSelect.value);
+  }
+  return video;
+}
+
 function selectedSettings() {
   const dimensions = resolutionSelect.value.split("x");
   return {
@@ -1706,15 +1762,16 @@ function startSelectedSession() {
     sendGatewayMessage({
       type: "start-session",
       appId: appSelect.value,
-      video: {
+      video: withPlayoutDelay({
         width: selectedSession.width,
         height: selectedSession.height,
         fps: selectedSession.fps,
         codec: selectedSession.codec,
         bitrateKbps: selectedSession.bitrateKbps,
         hdr: selectedSession.hdr,
-      },
+      }),
       audio: { channels: 2 },
+      network: NetworkLink.requestField(currentNetworkLink()),
     });
     setHomeMessage("Starting " + selectedSession.appTitle + "...", false);
   } catch (error) {
@@ -1793,6 +1850,8 @@ function createPeerConnection(sessionId) {
   stallWatchdog.reset();
   streamLatency.reset();
   updateRecoveryStatus();
+  log("Video path: " + videoPathSelect.value
+    + (videoPathSelect.value === "queue" ? " (up to " + queueLimitSelect.value + " ms)" : ""));
 
   try {
     peerConnection = new RTCPeerConnection({ iceServers: [] });
@@ -1918,9 +1977,14 @@ async function handleOffer(message) {
   }
 
   try {
+    let offerSdp = LowLatency.separateAudioSync(message.sdp);
+    if (videoPathSelect.value === "smooth") {
+      offerSdp = LowLatency.declinePlayoutDelay(offerSdp);
+      log("Video path smooth: declining zero playout delay; the TV paces frames itself");
+    }
     await peerConnection.setRemoteDescription({
       type: "offer",
-      sdp: LowLatency.separateAudioSync(message.sdp),
+      sdp: offerSdp,
     });
     while (pendingRemoteCandidates.length > 0) {
       await applyRemoteCandidate(pendingRemoteCandidates.shift());
@@ -2670,15 +2734,16 @@ function applicationSessionRequest(type, applicationId) {
   return {
     type: type,
     appId: String(applicationId),
-    video: {
+    video: withPlayoutDelay({
       width: settings.width,
       height: settings.height,
       fps: settings.fps,
       codec: settings.codec,
       bitrateKbps: settings.bitrateKbps,
       hdr: settings.hdr,
-    },
+    }),
     audio: { channels: 2 },
+    network: NetworkLink.requestField(currentNetworkLink()),
   };
 }
 
@@ -3238,6 +3303,11 @@ hdrSelect.addEventListener("change", function () {
   persistCurrentPreferences();
 });
 bitrateSelect.addEventListener("change", persistCurrentPreferences);
+networkLinkSelect.addEventListener("change", function () {
+  // Keeps the selected bitrate, or the closest one the new link allows.
+  renderBitrateOptions(Number(bitrateSelect.value));
+  persistCurrentPreferences();
+});
 performanceOverlaySelect.addEventListener("change", function () {
   persistCurrentPreferences();
   applyPerformanceOverlay();
@@ -3246,6 +3316,8 @@ interpolationSelect.addEventListener("change", function () {
   persistCurrentPreferences();
   applyFrameInterpolation();
 });
+videoPathSelect.addEventListener("change", persistCurrentPreferences);
+queueLimitSelect.addEventListener("change", persistCurrentPreferences);
 sendLogsSelect.addEventListener("change", function () {
   persistCurrentPreferences();
   setRemoteLogEnabled(sendLogsSelect.value === "true");
@@ -3396,7 +3468,10 @@ function sendCompleteGamepadState(state, now) {
     rightStickY: state.rightStickY,
   }));
   lastFullStateSendTime = now;
-  gamepadDiagnostics.lastSequence.textContent = String(gamepadSequence);
+  if (now - gamepadSequenceShownAt >= GAMEPAD_SEQUENCE_SHOW_MS) {
+    gamepadSequenceShownAt = now;
+    gamepadDiagnostics.lastSequence.textContent = String(gamepadSequence);
+  }
   recordInputMessage(now);
   return true;
 }
@@ -3430,8 +3505,27 @@ function notifyGamepadDisconnected() {
   gamepadAnnounced = false;
 }
 
+// The controller is read 120 times a second; the page is only written when what it shows changes,
+// as every write makes the TV's browser redo work on the thread that also runs the stream.
+let gamepadDiagnosticsShown = null;
+let lastGamepadState = null;
+let lastFullStateSendTime = 0;
+let gamepadSequenceShownAt = 0;
+const GAMEPAD_SEQUENCE_SHOW_MS = 250;
+
+function sameGamepadState(a, b) {
+  return !!a && !!b && a.buttons === b.buttons && a.leftTrigger === b.leftTrigger
+    && a.rightTrigger === b.rightTrigger && a.leftStickX === b.leftStickX && a.leftStickY === b.leftStickY
+    && a.rightStickX === b.rightStickX && a.rightStickY === b.rightStickY;
+}
+
 function updateGamepadDiagnostics(gamepad) {
   const connected = Boolean(gamepad);
+  const shown = connected ? "1|" + (gamepad.id || "") + "|" + (gamepad.mapping || "") : "0";
+  if (shown === gamepadDiagnosticsShown) {
+    return;
+  }
+  gamepadDiagnosticsShown = shown;
   gamepadDiagnostics.state.textContent = connected ? "CONNECTED" : "DISCONNECTED";
   gamepadDiagnostics.id.textContent = connected ? (gamepad.id || "Unknown gamepad") : "-";
   gamepadDiagnostics.mapping.textContent = connected ? (gamepad.mapping || "none") : "-";
@@ -3479,11 +3573,10 @@ function pollGamepad() {
   }
   const now = performance.now();
   const state = gamepadState(gamepad);
-  const fingerprint = JSON.stringify(state);
-  if (fingerprint !== lastGamepadFingerprint
+  if (!sameGamepadState(state, lastGamepadState)
       || now - lastFullStateSendTime >= GAMEPAD_KEEPALIVE_INTERVAL_MS) {
     if (sendCompleteGamepadState(state, now)) {
-      lastGamepadFingerprint = fingerprint;
+      lastGamepadState = state;
     }
   }
   nextGamepadPollTime += GAMEPAD_POLL_INTERVAL_MS;
@@ -3502,7 +3595,7 @@ function legacyResumeGamepadInput() {
   if (!gamepadAnnounced) {
     announceGamepad(gamepad);
   }
-  lastGamepadFingerprint = "";
+  lastGamepadState = null;
   nextGamepadPollTime = performance.now();
   scheduleGamepadPoll();
 }
@@ -3515,7 +3608,7 @@ function legacySuspendGamepadInputV1(notifyGateway) {
       notifyGamepadDisconnected();
     }
   }
-  lastGamepadFingerprint = "";
+  lastGamepadState = null;
 }
 
 function legacyConfigureControlDataChannelV1(channel) {
@@ -3543,7 +3636,7 @@ function legacyConfigureGamepadDataChannelV1(channel) {
   channel.onopen = function () {
     updateDataChannelState(gamepadDiagnostics.inputChannel, channel);
     log("Gamepad DataChannel opened");
-    lastGamepadFingerprint = "";
+    lastGamepadState = null;
     resumeGamepadInput();
   };
   channel.onclose = function () {
@@ -3806,6 +3899,7 @@ async function updateStatistics() {
           audioPacketsLost: inboundAudio ? statisticValue(inboundAudio, "packetsLost") : 0,
           audioJitter: inboundAudio ? statisticValue(inboundAudio, "jitter") : 0,
           gamepadConnected: activeGamepad() !== null,
+          network: NetworkLink.requestField(currentNetworkLink()),
         });
         console.log(diagnosticsLine);
         remoteLog(diagnosticsLine);
@@ -4112,10 +4206,14 @@ log("Persistent storage: " + durableStorage.describe());
 interpolationSelect.value = savedPreferences.frameInterpolation ? "true" : "false";
 performanceOverlaySelect.value = savedPreferences.performanceOverlay ? "true" : "false";
 sendLogsSelect.value = savedPreferences.sendLogs ? "true" : "false";
+networkLinkSelect.value = savedPreferences.networkLink;
+videoPathSelect.value = savedPreferences.videoPath;
+queueLimitSelect.value = String(savedPreferences.queueMs);
 setRemoteLogEnabled(savedPreferences.sendLogs);
 applyPerformanceOverlay();
 restoreCachedCapabilities();
 updateInterpolationStatus();
+detectNetworkLink();
 renderGateways();
 probeSavedGateways();
 discoverPcs();

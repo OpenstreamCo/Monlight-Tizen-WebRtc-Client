@@ -11,7 +11,14 @@
     frameInterpolation: false,
     performanceOverlay: false,
     sendLogs: false,
+    networkLink: "auto",
+    // How decoded video reaches the screen: "webrtc" (zero playout delay), "queue" (Chromium's
+    // low-latency renderer, queueing up to queueMs) or "smooth" (the TV's own jitter buffer).
+    videoPath: "webrtc",
+    queueMs: 50,
   });
+  const VIDEO_PATHS = Object.freeze(["webrtc", "queue", "smooth"]);
+  const QUEUE_LIMITS = Object.freeze([20, 30, 50, 100]);
 
   function copyDefaults() {
     return {
@@ -23,6 +30,9 @@
       frameInterpolation: DEFAULTS.frameInterpolation,
       performanceOverlay: DEFAULTS.performanceOverlay,
       sendLogs: DEFAULTS.sendLogs,
+      networkLink: DEFAULTS.networkLink,
+      videoPath: DEFAULTS.videoPath,
+      queueMs: DEFAULTS.queueMs,
     };
   }
 
@@ -54,6 +64,16 @@
     }
     if (typeof candidate.sendLogs === "boolean") {
       values.sendLogs = candidate.sendLogs;
+    }
+    if (candidate.networkLink === "auto" || candidate.networkLink === "100"
+      || candidate.networkLink === "unlimited") {
+      values.networkLink = candidate.networkLink;
+    }
+    if (VIDEO_PATHS.indexOf(candidate.videoPath) >= 0) {
+      values.videoPath = candidate.videoPath;
+    }
+    if (QUEUE_LIMITS.indexOf(candidate.queueMs) >= 0) {
+      values.queueMs = candidate.queueMs;
     }
     return values;
   }
