@@ -122,5 +122,28 @@
     return [mode && Number.isInteger(mode.fps) ? mode.fps : 60];
   }
 
-  global.FrameRateSupport = { create: create, frameRatesOf: frameRatesOf, IMPLAUSIBLE_RATE: IMPLAUSIBLE_RATE };
+  // The frame rates the Settings menu offers for a mode. With a TV maximum, only the highest rate
+  // the TV sustains (the lowest the PC offers when none fits), unless the user unlocked every rate:
+  // then, as when the TV announces nothing, every rate the PC offers. defaultRate is the one to
+  // select when the saved choice is not among them.
+  function menuRates(mode, maximum, unlocked) {
+    const rates = frameRatesOf(mode);
+    const allowed = maximum === null ? rates : rates.filter(function (rate) { return rate <= maximum; });
+    const tvRate = allowed.length > 0 ? Math.max.apply(null, allowed) : Math.min.apply(null, rates);
+    if (maximum !== null && !unlocked) {
+      return { rates: [tvRate], locked: true, defaultRate: tvRate };
+    }
+    return {
+      rates: rates,
+      locked: false,
+      defaultRate: maximum !== null ? tvRate : (rates.indexOf(60) >= 0 ? 60 : rates[0]),
+    };
+  }
+
+  global.FrameRateSupport = {
+    create: create,
+    frameRatesOf: frameRatesOf,
+    menuRates: menuRates,
+    IMPLAUSIBLE_RATE: IMPLAUSIBLE_RATE,
+  };
 }(window));

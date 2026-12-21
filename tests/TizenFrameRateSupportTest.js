@@ -52,6 +52,21 @@ function samsungLikeDecoder(queries) {
   assert.strictEqual(samsung.maximumRate(modes[1], "hevc"), 60, "4K stays at what the TV sustains there");
   assert.strictEqual(samsung.maximumRate(modes[1], "av1"), null, "a codec that was not asked about announces nothing");
 
+  const menu = FrameRateSupport.menuRates;
+  assert.deepStrictEqual(menu(modes[1], 60, false), { rates: [60], locked: true, defaultRate: 60 },
+    "with a TV maximum the menu offers only that rate");
+  assert.deepStrictEqual(menu(modes[1], 60, true), { rates: [30, 60, 90, 120], locked: false, defaultRate: 60 },
+    "unlocked, it offers every rate the PC streams and still starts at the TV's maximum");
+  assert.deepStrictEqual(menu(modes[0], 120, true).defaultRate, 120);
+  assert.deepStrictEqual(menu(modes[0], null, false), { rates: [30, 60, 90, 120], locked: false, defaultRate: 60 },
+    "a TV that announces nothing offers every rate, unlocked or not");
+  assert.deepStrictEqual(menu(modes[0], null, true), menu(modes[0], null, false));
+  assert.deepStrictEqual(menu({ frameRates: [90, 120] }, 60, false), { rates: [90], locked: true, defaultRate: 90 },
+    "when no rate fits the TV's maximum the lowest one the PC offers is used");
+  assert.deepStrictEqual(menu({ frameRates: [90, 120] }, 60, true).defaultRate, 90);
+  assert.deepStrictEqual(menu({ fps: 60 }, 60, true), { rates: [60], locked: false, defaultRate: 60 },
+    "a server from before frame-rate selection still offers its single fps");
+
   console.log("Tizen frame rate support tests passed");
 }()).catch(function (error) {
   console.error(error);
