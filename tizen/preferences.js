@@ -8,6 +8,8 @@
     hdr: false,
     bitrateKbps: null,
     frameRate: null,
+    // Offer every frame rate the PC streams, even above the maximum the TV announces.
+    unlockFrameRates: false,
     frameInterpolation: false,
     performanceOverlay: false,
     sendLogs: false,
@@ -27,6 +29,7 @@
       hdr: DEFAULTS.hdr,
       bitrateKbps: DEFAULTS.bitrateKbps,
       frameRate: DEFAULTS.frameRate,
+      unlockFrameRates: DEFAULTS.unlockFrameRates,
       frameInterpolation: DEFAULTS.frameInterpolation,
       performanceOverlay: DEFAULTS.performanceOverlay,
       sendLogs: DEFAULTS.sendLogs,
@@ -55,6 +58,9 @@
     }
     if (Number.isInteger(candidate.frameRate) && candidate.frameRate > 0) {
       values.frameRate = candidate.frameRate;
+    }
+    if (typeof candidate.unlockFrameRates === "boolean") {
+      values.unlockFrameRates = candidate.unlockFrameRates;
     }
     if (typeof candidate.frameInterpolation === "boolean") {
       values.frameInterpolation = candidate.frameInterpolation;

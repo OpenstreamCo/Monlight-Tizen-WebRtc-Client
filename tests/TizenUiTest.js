@@ -54,8 +54,11 @@ assert.ok(config.includes("<name>Moonlight WebRTC Client</name>"),
   "the installed Tizen application title must identify the Client");
 assert.ok(html.includes('data-category="video"') && html.includes('data-category="about"'),
   "all settings categories are required");
-assert.ok(html.includes('60 FPS</strong><small>Fixed</small>'),
-  "FPS must remain informational and fixed");
+assert.ok(!html.includes('60 FPS</strong><small>Fixed</small>'),
+  "the frame rate is chosen in Settings, so no row may still call it fixed at 60");
+assert.ok(/id="unlock-frame-rates-select"[^>]*class="[^"]*\bfocusable\b/.test(html)
+  && html.indexOf('for="unlock-frame-rates-select"') > html.indexOf('for="fps-select"'),
+  "Unlock all frame rates must be a focusable setting right after Frame rate");
 assert.ok(!html.includes("Optimize game settings"),
   "host game optimization must not be exposed in the TV UI");
 assert.ok(html.includes('aria-disabled="true"'),
@@ -231,14 +234,15 @@ function storage() {
 const persistentStorage = storage();
 const preferences = global.ClientPreferences.create(persistentStorage);
 assert.deepStrictEqual(preferences.load(), {
-  resolution: null, codec: null, hdr: false, bitrateKbps: null, frameRate: null, frameInterpolation: false,
-  performanceOverlay: false, sendLogs: false, networkLink: "auto", videoPath: "webrtc", queueMs: 50,
+  resolution: null, codec: null, hdr: false, bitrateKbps: null, frameRate: null, unlockFrameRates: false,
+  frameInterpolation: false, performanceOverlay: false, sendLogs: false, networkLink: "auto", videoPath: "webrtc", queueMs: 50,
 }, "empty storage must use the current defaults");
 preferences.update("resolution", "3840x2160");
 preferences.update("codec", "hevc");
 preferences.update("hdr", true);
 preferences.update("bitrateKbps", 50000);
 preferences.update("frameRate", 120);
+preferences.update("unlockFrameRates", true);
 preferences.update("frameInterpolation", true);
 preferences.update("performanceOverlay", true);
 preferences.update("sendLogs", true);
@@ -247,19 +251,23 @@ preferences.update("videoPath", "queue");
 preferences.update("queueMs", 100);
 assert.deepStrictEqual(global.ClientPreferences.create(persistentStorage).load(), {
   resolution: "3840x2160", codec: "hevc", hdr: true, bitrateKbps: 50000,
-  frameRate: 120, frameInterpolation: true, performanceOverlay: true, sendLogs: true, networkLink: "100",
+  frameRate: 120, unlockFrameRates: true, frameInterpolation: true, performanceOverlay: true, sendLogs: true, networkLink: "100",
   videoPath: "queue", queueMs: 100,
 }, "saved preferences must survive a simulated application reload");
 assert.ok(appSource.includes("fps: Number(frameRateSelect.value) || 60,")
   && html.includes('id="fps-select"') && html.indexOf('src="frame-rate-support.js"') >= 0,
   "the frame rate comes from Settings: the TV's maximum when it announces one, otherwise the user's choice");
+assert.ok(appSource.includes("unlockFrameRates: frameRatesUnlocked(),")
+  && appSource.includes('unlockFrameRatesSelect.value = savedPreferences.unlockFrameRates ? "true" : "false";')
+  && appSource.includes("FrameRateSupport.menuRates(mode, maximum, frameRatesUnlocked())"),
+  "Unlock all frame rates is saved, restored and decides which rates the menu offers");
 persistentStorage.setItem(global.ClientPreferences.STORAGE_KEY, JSON.stringify({
-  resolution: 4, codec: false, hdr: "true", bitrateKbps: -1, frameRate: "120", frameInterpolation: "yes", performanceOverlay: 1, sendLogs: "on",
+  resolution: 4, codec: false, hdr: "true", bitrateKbps: -1, frameRate: "120", unlockFrameRates: "yes", frameInterpolation: "yes", performanceOverlay: 1, sendLogs: "on",
   networkLink: "fast", videoPath: "warp", queueMs: 25,
 }));
 assert.deepStrictEqual(global.ClientPreferences.create(persistentStorage).load(), {
-  resolution: null, codec: null, hdr: false, bitrateKbps: null, frameRate: null, frameInterpolation: false,
-  performanceOverlay: false, sendLogs: false, networkLink: "auto", videoPath: "webrtc", queueMs: 50,
+  resolution: null, codec: null, hdr: false, bitrateKbps: null, frameRate: null, unlockFrameRates: false,
+  frameInterpolation: false, performanceOverlay: false, sendLogs: false, networkLink: "auto", videoPath: "webrtc", queueMs: 50,
 }, "invalid persisted values must fall back safely");
 assert.ok(html.includes('id="video-path-select"') && html.includes('<option value="webrtc">')
   && html.includes('<option value="queue">') && html.includes('<option value="smooth">')

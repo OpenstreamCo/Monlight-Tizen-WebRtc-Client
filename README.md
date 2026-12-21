@@ -164,6 +164,9 @@ Every resolution can stream at **30, 60, 90 or 120 FPS**:
 - The TV asks its own decoder which frame rates it sustains for each resolution and codec, and streams at the
   highest one. A 120 Hz TV gets 120 FPS; a 60 Hz one stays at 60.
 - When the TV does not announce its maximum, **Frame rate** in Settings lets you choose.
+- **Unlock all frame rates** (Settings → Video, off by default, experimental) offers every rate the PC streams
+  even when the TV announces a lower maximum, so a 60 Hz TV can ask for 90 or 120 FPS. The TV may then drop
+  frames, stutter or add lag: it is there for those who want to try.
 
 | Codec | 720p | 1080p | 1440p | 4K |
 |---|:---:|:---:|:---:|:---:|
@@ -246,7 +249,7 @@ It includes:
 - Wake-on-LAN for a sleeping or powered-off PC;
 - PCs running Sunshine-Web-RTC found automatically on the local network;
 - remote-friendly address and port editing;
-- frame rate, from the TV's own maximum;
+- frame rate, from the TV's own maximum, or any rate the PC offers with **Unlock all frame rates**;
 - Sunshine application artwork;
 - resolution selection;
 - codec selection;
@@ -388,7 +391,8 @@ Moonlight WebRTC is still under active development.
 Current known limitations include:
 
 - **frame rates above 60 FPS** depend on the TV. They are offered only when the TV's decoder announces them,
-  or when it announces nothing and you choose them;
+  when it announces nothing and you choose them, or with **Unlock all frame rates**, which does not make the
+  TV any faster;
 - **1440p** is experimental, because Samsung does not list it among its supported game-streaming
   resolutions;
 - **updates** are announced on the TV but not installed by it: a Tizen app cannot install itself, so new

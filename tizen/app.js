@@ -55,6 +55,7 @@ const codecSelect = document.getElementById("codec-select");
 const hdrSelect = document.getElementById("hdr-select");
 const bitrateSelect = document.getElementById("bitrate-select");
 const frameRateSelect = document.getElementById("fps-select");
+const unlockFrameRatesSelect = document.getElementById("unlock-frame-rates-select");
 const interpolationSelect = document.getElementById("interpolation-select");
 const performanceOverlaySelect = document.getElementById("performance-overlay-select");
 const sendLogsSelect = document.getElementById("send-logs-select");
@@ -1193,6 +1194,7 @@ function currentPreferenceValues() {
       ? Number(bitrateSelect.value) : null,
     frameRate: Number.isInteger(Number(frameRateSelect.value)) && Number(frameRateSelect.value) > 0
       ? Number(frameRateSelect.value) : null,
+    unlockFrameRates: frameRatesUnlocked(),
     frameInterpolation: interpolationSelect.value === "true",
     performanceOverlay: performanceOverlaySelect.value === "true",
     sendLogs: sendLogsSelect.value === "true",
@@ -1321,29 +1323,37 @@ function probeFrameRates() {
   });
 }
 
-// The TV's own maximum when it announces one; otherwise every rate the PC offers, to choose from.
+function frameRatesUnlocked() {
+  return unlockFrameRatesSelect.value === "true";
+}
+
+// The TV's own maximum when it announces one; otherwise, or with Unlock all frame rates, every
+// rate the PC offers, to choose from.
 function updateFrameRateOptions(mode, preferredRate) {
   if (!mode) {
     return;
   }
-  const rates = FrameRateSupport.frameRatesOf(mode);
   const maximum = frameRateSupport.maximumRate(mode, codecSelect.value);
-  if (maximum !== null) {
-    const allowed = rates.filter(function (rate) { return rate <= maximum; });
-    const rate = allowed.length > 0 ? Math.max.apply(null, allowed) : Math.min.apply(null, rates);
-    replaceSelectOptions(frameRateSelect, [rate], {
+  const menu = FrameRateSupport.menuRates(mode, maximum, frameRatesUnlocked());
+  if (menu.locked) {
+    replaceSelectOptions(frameRateSelect, menu.rates, {
       value: function (value) { return String(value); },
       label: function (value) { return String(value) + " fps — TV maximum"; },
     });
-    frameRateSelect.value = String(rate);
+    frameRateSelect.value = String(menu.defaultRate);
     return;
   }
   const previousRate = typeof preferredRate === "number" ? preferredRate : Number(frameRateSelect.value);
-  replaceSelectOptions(frameRateSelect, rates, {
+  replaceSelectOptions(frameRateSelect, menu.rates, {
     value: function (value) { return String(value); },
-    label: function (value) { return String(value) + " fps"; },
+    label: function (value) {
+      if (maximum !== null && value > maximum) {
+        return String(value) + " fps — above TV maximum";
+      }
+      return String(value) + " fps" + (value === maximum ? " — TV maximum" : "");
+    },
   });
-  selectSavedOrDefault(frameRateSelect, previousRate, rates.indexOf(60) >= 0 ? "60" : String(rates[0]));
+  selectSavedOrDefault(frameRateSelect, previousRate, String(menu.defaultRate));
 }
 
 function selectedVideoMode() {
@@ -3287,6 +3297,11 @@ codecSelect.addEventListener("change", function () {
   persistCurrentPreferences();
 });
 frameRateSelect.addEventListener("change", persistCurrentPreferences);
+unlockFrameRatesSelect.addEventListener("change", function () {
+  log("Frame rate: all frame rates " + (frameRatesUnlocked() ? "unlocked" : "locked to the TV's maximum"));
+  updateFrameRateOptions(selectedVideoMode());
+  persistCurrentPreferences();
+});
 hdrSelect.addEventListener("change", function () {
   const mode = selectedVideoMode();
   // Turning HDR on keeps an HDR-capable codec (HEVC or AV1) and otherwise switches to HEVC.
@@ -4203,6 +4218,7 @@ log("Persistent storage: " + durableStorage.describe());
 // Restored before the cached capabilities are applied: applying them persists the whole
 // preference set, and a select still holding its markup default would write that default
 // back over the saved value.
+unlockFrameRatesSelect.value = savedPreferences.unlockFrameRates ? "true" : "false";
 interpolationSelect.value = savedPreferences.frameInterpolation ? "true" : "false";
 performanceOverlaySelect.value = savedPreferences.performanceOverlay ? "true" : "false";
 sendLogsSelect.value = savedPreferences.sendLogs ? "true" : "false";
